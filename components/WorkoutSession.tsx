@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import ReactPlayer from 'react-player/youtube';
+import ReactPlayer from 'react-player';
 import { WorkoutSessionState, WorkoutDay } from '../types';
 import { CloseIcon } from './Icons';
 import AIImage from './AIImage';
@@ -228,7 +228,7 @@ const WorkoutSession: React.FC<WorkoutSessionProps> = ({ initialState, onEndWork
               <VideoLoadingSkeleton />
             ) : currentExercise.youtubeVideoId ? (
                 <ReactPlayer
-                  url={`https://www.youtube.com/watch?v=${currentExercise.youtubeVideoId}`}
+                  src={`https://www.youtube.com/watch?v=${currentExercise.youtubeVideoId}`}
                   playing
                   loop
                   muted
@@ -243,7 +243,7 @@ const WorkoutSession: React.FC<WorkoutSessionProps> = ({ initialState, onEndWork
                         start: currentExercise.youtubeStartTime || 0,
                       }
                     }
-                  }}
+                  } as any}
                 />
             ) : (
                 <AIImage 

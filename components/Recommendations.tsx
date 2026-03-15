@@ -33,15 +33,19 @@ const Recommendations: React.FC<RecommendationsProps> = (props) => {
     const { proposedPlan, acceptedPlan, error, onAcceptPlan } = props;
     const [activeTab, setActiveTab] = useState<'workout' | 'diet' | 'advice'>('workout');
 
-    if (error) return <ErrorDisplay message={error} />;
-    
     const plan = proposedPlan || acceptedPlan;
-    if (!plan) return <div className="text-center p-8 text-gray-500">No plan available. Please generate one from your profile.</div>;
+    if (!plan && !error) return <div className="text-center p-8 text-gray-500">No plan available. Please generate one from your profile.</div>;
+    if (!plan && error) return <ErrorDisplay message={error} />;
     
     const isProposal = !!proposedPlan;
 
     return (
         <div className="w-full">
+            {error && (
+                <div className="mb-6">
+                    <ErrorDisplay message={error} />
+                </div>
+            )}
              {isProposal && (
                 <div className="bg-blue-50 border-l-4 border-blue-400 p-4 rounded-r-lg mb-6">
                     <h3 className="font-bold text-blue-800">Review Your Proposed Plan</h3>
@@ -153,12 +157,20 @@ const WorkoutPlanView: React.FC<RecommendationsProps & { isProposal: boolean }> 
     }
 
 
+    const [swapCooldown, setSwapCooldown] = useState<Record<string, number>>({});
+
     const handleSwap = async (dayIndex: number, exerciseIndex: number, exercise: Exercise, difficulty: 'easier' | 'harder') => {
         const swapId = `${dayIndex}-${exerciseIndex}`;
+        const now = Date.now();
+        if (swapCooldown[swapId] && now - swapCooldown[swapId] < 2000) {
+            return; // Cooldown of 2 seconds
+        }
+
         setSwapping(swapId);
         setSwapError(null);
         try {
             await onSwapExercise(dayIndex, exerciseIndex, exercise, difficulty);
+            setSwapCooldown(prev => ({ ...prev, [swapId]: Date.now() }));
         } catch (e: any) {
             setSwapError({ id: swapId, message: e.message || 'Swap failed. AI model may be busy.' });
         } finally {
@@ -201,8 +213,8 @@ const WorkoutPlanView: React.FC<RecommendationsProps & { isProposal: boolean }> 
                             {isProposal && (
                                 <div className="mt-4 pt-4 border-t">
                                     <div className="flex justify-around">
-                                        <button disabled={isSwapping} onClick={() => handleSwap(dayIndex, exIndex, ex, 'easier')} className="text-xs font-medium text-green-600 hover:text-green-800 disabled:text-gray-400">Swap (Easier)</button>
-                                        <button disabled={isSwapping} onClick={() => handleSwap(dayIndex, exIndex, ex, 'harder')} className="text-xs font-medium text-red-600 hover:text-red-800 disabled:text-gray-400">Swap (Harder)</button>
+                                        <button disabled={swapping !== null} onClick={() => handleSwap(dayIndex, exIndex, ex, 'easier')} className="text-xs font-medium text-green-600 hover:text-green-800 disabled:text-gray-400">Swap (Easier)</button>
+                                        <button disabled={swapping !== null} onClick={() => handleSwap(dayIndex, exIndex, ex, 'harder')} className="text-xs font-medium text-red-600 hover:text-red-800 disabled:text-gray-400">Swap (Harder)</button>
                                     </div>
                                     {errorForThis && <p className="text-xs text-center text-red-500 mt-2">{swapError.message}</p>}
                                 </div>
@@ -269,12 +281,20 @@ const DietPlanView: React.FC<RecommendationsProps & { isProposal: boolean }> = (
         )
     }
 
+    const [swapCooldown, setSwapCooldown] = useState<Record<string, number>>({});
+
     const handleSwap = async (dayIndex: number, mealIndex: number, meal: Meal) => {
         const swapId = `${dayIndex}-${mealIndex}`;
+        const now = Date.now();
+        if (swapCooldown[swapId] && now - swapCooldown[swapId] < 2000) {
+            return; // Cooldown of 2 seconds
+        }
+
         setSwapping(swapId);
         setSwapError(null);
         try {
             await onSwapMeal(dayIndex, mealIndex, meal);
+            setSwapCooldown(prev => ({ ...prev, [swapId]: Date.now() }));
         } catch (e: any) {
              setSwapError({ id: swapId, message: e.message || 'Swap failed. AI model may be busy.' });
         } finally {
@@ -310,7 +330,7 @@ const DietPlanView: React.FC<RecommendationsProps & { isProposal: boolean }> = (
                                     </div>
                                     {isProposal && (
                                         <div className="mt-4 pt-4 border-t">
-                                            <button onClick={() => handleSwap(dayIndex, mealIndex, meal)} disabled={isSwapping} className="w-full flex items-center justify-center text-sm font-medium text-indigo-600 hover:text-indigo-800 disabled:text-gray-400 disabled:cursor-wait">
+                                            <button onClick={() => handleSwap(dayIndex, mealIndex, meal)} disabled={swapping !== null} className="w-full flex items-center justify-center text-sm font-medium text-indigo-600 hover:text-indigo-800 disabled:text-gray-400 disabled:cursor-wait">
                                             {isSwapping ? <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                                                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                                                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>

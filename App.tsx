@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { UserProfile, ActivityData, FitnessPlan, WorkoutDay, Meal, WorkoutSessionState, Exercise } from './types';
 import { getFitnessPlan as generateFitnessPlan, getMealSwap, getExerciseSwap } from './services/geminiService';
+import { telemetry, TelemetryState } from './services/telemetryService';
 import UserProfileForm from './components/UserProfileForm';
 import Dashboard from './components/Dashboard';
 import Recommendations from './components/Recommendations';
@@ -9,6 +10,7 @@ import { Nav, View } from './components/Nav';
 import { Header } from './components/Header';
 import Auth from './components/Auth';
 import FormulatingPlan from './components/FormulatingPlan';
+import { QuotaBanner, SessionUsagePanel } from './components/QuotaBanner';
 
 const App: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
@@ -26,6 +28,12 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [workoutSessionState, setWorkoutSessionState] = useState<WorkoutSessionState | null>(null);
+  const [telemetryState, setTelemetryState] = useState<TelemetryState>(telemetry.getState());
+
+  useEffect(() => {
+    const unsubscribe = telemetry.subscribe(setTelemetryState);
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     // Check local storage for saved data to persist session
@@ -89,24 +97,44 @@ const App: React.FC = () => {
     localStorage.setItem('userProfile', JSON.stringify(profile));
   }, []);
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+
   const handleGeneratePlan = async (profileData: UserProfile, activity: ActivityData) => {
+    if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
     setIsLoading(true);
     setError(null);
-    setAcceptedPlan(null); // Clear old accepted plan
-    localStorage.removeItem('acceptedPlan');
 
     handleSaveProfile(profileData);
     setActivityData(activity);
 
     try {
-      const plan = await generateFitnessPlan(profileData, activity);
+      const plan = await generateFitnessPlan(profileData, activity, abortController.signal);
       setProposedPlan(plan);
       setCurrentView(View.RECOMMENDATIONS);
     } catch (e: any) {
+      if (e.message === 'AbortError') {
+          console.log('Plan generation aborted');
+          return;
+      }
       console.error("Error generating fitness plan:", e);
-      setError(e.message || "Failed to generate fitness plan. The AI model might be busy. Please try again in a moment.");
+      
+      if (acceptedPlan) {
+        telemetry.track({ type: 'fallback_hit', context: 'getFitnessPlan_fallback' });
+        setError("Plan generation failed. Loaded your last accepted plan instead.");
+        setCurrentView(View.RECOMMENDATIONS);
+      } else {
+        setError(e.message || "Failed to generate fitness plan. The AI model might be busy. Please try again in a moment.");
+      }
     } finally {
-      setIsLoading(false);
+      if (abortControllerRef.current === abortController) {
+          setIsLoading(false);
+          abortControllerRef.current = null;
+      }
     }
   };
   
@@ -263,6 +291,7 @@ const App: React.FC = () => {
               isPlanAccepted={!!acceptedPlan}
               onCancel={handleCancelProfileUpdate}
             />
+            <SessionUsagePanel state={telemetryState} />
           </div>
         );
       default:
@@ -301,6 +330,7 @@ const App: React.FC = () => {
         setCurrentView={setCurrentView}
       />
       <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8">
+        <QuotaBanner state={telemetryState} />
         {renderContent()}
       </main>
       {userProfile && acceptedPlan && (
